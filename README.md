@@ -2,6 +2,8 @@
 
 [Vercel AI SDK](https://ai-sdk.dev) tools for [AgentSearch](https://agentsearchhq.com/?utm_source=agentsearchhq-ai-sdk&utm_medium=package): live web search, page extraction and a headless browser for agents. **Search is free with no API key**, extract and render have a small no-wallet free trial, and everything else is pay-per-call in USDC on Base via x402 (no account, no API key).
 
+**Need more than the free tier? Get a card key.** Buy a prepaid AgentSearch API key by card (Stripe; $5, $10 or $25 packs; no crypto wallet needed) at [agentsearchhq.com/pricing#card](https://agentsearchhq.com/pricing?utm_source=agentsearchhq-ai-sdk&utm_medium=readme&utm_campaign=cardkey-first#card), set `AGENTSEARCH_CARD_KEY=as_live_…`, and every tool pays from the key's balance at the same per-call prices (charged only on success). Details: [Pay by card](#pay-by-card-prepaid-api-key-no-wallet-030).
+
 Works with `generateText`, `streamText` and agents in AI SDK 5, 6 and 7.
 
 | Tool name | Cost |
@@ -69,6 +71,40 @@ The model only sees `agentsearch_search({ query, max_results })`; it can never c
 
 **Free trial (no wallet):** extract and render work without a wallet through the AgentSearch free relay: 5 extracts and 3 renders per day per IP (resets 00:00 UTC, subject to shared daily capacity, no screenshots). Set `AGENTSEARCH_FREE_TRIAL=0` to turn it off.
 
+## Pay by card: prepaid API key, no wallet (0.3.0+)
+
+No crypto wallet? Buy a prepaid AgentSearch API key by card at [agentsearchhq.com/pricing#card](https://agentsearchhq.com/pricing?utm_source=agentsearchhq-ai-sdk&utm_medium=readme#card). Payments are processed by Stripe; the key starts with `as_live_` and is shown once, so store it like a password.
+
+| Pack | Credit | Buy |
+|---|---|---|
+| $5 | $5.00 (about 1,666 searches) | [Pay by card](https://buy.stripe.com/14A9AM4NycLLdXTfkbfrW00) |
+| $10 | $10.50 (+5% bonus) | [Pay by card](https://buy.stripe.com/4gM28kbbW4ffbPLeg7frW01) |
+| $25 | $27.50 (+10% bonus) | [Pay by card](https://buy.stripe.com/cNi7sE4NycLLg612xpfrW02) |
+
+```bash
+export AGENTSEARCH_CARD_KEY=as_live_YOUR_KEY
+```
+
+```ts
+import { generateText } from "ai";
+import { agentSearchTools } from "@agentsearchhq/ai-sdk";
+
+const { text } = await generateText({
+  model,
+  tools: agentSearchTools(),                       // uses AGENTSEARCH_CARD_KEY
+  // tools: agentSearchTools({ apiKey: "as_live_..." }),  // or pass it explicitly (alias cardKey)
+  prompt: "What changed in the latest Vercel AI SDK release? Cite URLs.",
+});
+```
+
+- Every tool then calls `https://api.agentsearchhq.com/v1/{search,news,extract,render,search_and_read,screenshot}` with `Authorization: Bearer <key>` and pays from the key's balance at the same per-call prices as x402 (search $0.003, news $0.003, extract $0.002, render $0.005, search-and-read $0.005, screenshot $0.004), charged only on success. No wallet, no x402 signing.
+- Each result includes `billing` (`charged_usd`, `balance_usd`, `low_balance`, and `top_up` when the balance is low); search results say `agentsearch_mode: "paid: AgentSearch API key …"`. Fields the `/v1` API does not accept are dropped before the call (listed in `billing.droppedFields`) instead of causing an HTTP 400.
+- Errors say what to do and never contain the key: 401 fix or replace the key, 402 top up (the same key keeps working), 403 suspended, 429 back off, other 4xx fix the input (not retryable). Failed calls are not charged.
+- The key is never logged (one stderr line shows only its source and a short `sha256:` fingerprint) and is sent only to `api.agentsearchhq.com` over HTTPS (`AGENTSEARCH_API_URL` / `apiUrl` overrides the host; https only, http only for localhost).
+- `AGENTSEARCH_MODE=free` (or `mode: "free"`) keeps search, news, search-and-read and screenshot on the free tier while extract/render use the key. `AGENTSEARCH_API_KEY=as_live_...` also works when `AGENTSEARCH_BASE_URL` is unset.
+- Precedence: `AGENTSEARCH_BASE_URL` > card key (`apiKey` option > `AGENTSEARCH_CARD_KEY` > `AGENTSEARCH_API_KEY=as_live_...`) > wallet (x402) > free tier. With no key set, nothing changes.
+- Docs: [API keys (pay by card)](https://agentsearchhq.com/docs/api-key?utm_source=agentsearchhq-ai-sdk&utm_medium=package).
+
 ## Paid tools (x402, no account)
 
 Set `AGENTSEARCH_WALLET_PRIVATE_KEY` to the private key of a **new wallet made only for this**, funded with a little USDC on Base (e.g. $1; no ETH needed). Calls are paid per request over x402 directly to AgentSearch's own API (`https://api.agentsearchhq.com`), settled only on success: search $0.003, news $0.003, extract $0.002, render $0.005, screenshot $0.004, search-and-read $0.005 ([pricing](https://agentsearchhq.com/pricing?utm_source=agentsearchhq-ai-sdk&utm_medium=package), [x402 docs](https://agentsearchhq.com/docs/x402?utm_source=agentsearchhq-ai-sdk&utm_medium=package)). Wallet setup takes about two minutes: [guide](https://agentsearchhq.com/wallet-setup?utm_source=agentsearchhq-ai-sdk&utm_medium=package). With a wallet, search pays too unless you set `mode: "free"` or `AGENTSEARCH_MODE=free`.
@@ -77,6 +113,9 @@ Set `AGENTSEARCH_WALLET_PRIVATE_KEY` to the private key of a **new wallet made o
 
 | Env var | Default |
 |---|---|
+| `AGENTSEARCH_CARD_KEY` | unset (card-paid prepaid API key `as_live_…`; when set every tool pays from the key via `https://api.agentsearchhq.com/v1/{tool}`, ahead of any wallet) |
+| `AGENTSEARCH_API_KEY` | unset (a value starting with `as_live_` is used as the card key when `AGENTSEARCH_BASE_URL` is unset) |
+| `AGENTSEARCH_API_URL` | `https://api.agentsearchhq.com` (host for the card key; https only) |
 | `AGENTSEARCH_WALLET_PRIVATE_KEY` / `POCKET_PRIVATE_KEY` | unset (paid tools disabled; extract/render use the free trial) |
 | `AGENTSEARCH_MAX_TOTAL_ATOMIC` | `1000000` ($1.00 per process) |
 | `AGENTSEARCH_MAX_PER_CALL_ATOMIC` | `20000` on the direct route (can only be lowered) |
